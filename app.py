@@ -16,7 +16,8 @@ import numpy as np
 import matplotlib.pyplot as plt
 import streamlit as st
 
-from sidescan_engine_v4 import (
+from seafloor_physics import AcousticParams
+from sidescan_engine_v41 import (
     SonarParams,
     SeafloorParams,
     SEDIMENT_TABLE,
@@ -28,7 +29,7 @@ from sidescan_engine_v4 import (
 )
 
 st.set_page_config(page_title="SideScanSim — Exploração Paramétrica", layout="wide")
-st.title("SideScanSim — Exploração Paramétrica (v4.0)")
+st.title("SideScanSim — Exploração Paramétrica (v4.1)")
 st.caption(
     "Ferramenta mínima de exploração. Ground truth, presets de domínio e "
     "export de dataset ficam para a Etapa 4 (interface educacional completa)."
@@ -46,7 +47,7 @@ def plot_side_geometry(h_alt: float, range_m: float, obj_gt: dict | None):
     - barra horizontal: distância ao nadir, com as 3 zonas do SSS
     - se houver objeto: raio acústico, altura do objeto e sombra projetada
 
-    As 3 zonas seguem a estrutura física já usada em calibrated_profile():
+    As 3 zonas são um esquema didático:
       Nadir        (~0–5.5% do range)  — sem retorno lateral útil
       Especular    (~5.5–25% do range) — pico near-nadir (reflexão quase normal)
       Lambertiana  (~25–100% do range) — fundo em plateau, regida por Lambert+TVG
@@ -122,14 +123,14 @@ def plot_side_geometry(h_alt: float, range_m: float, obj_gt: dict | None):
 
 def plot_lateral_profile(meta: dict):
     """
-    Perfil calibrado de intensidade ao longo do across-track (apenas o lado
+    Perfil de intensidade ao longo do across-track (apenas o lado
     direito da imagem, já calculado internamente pela engine em 'profile').
     Corresponde ao diagnóstico descrito em validation_criteria.md §2.3.
     """
     fig, ax = plt.subplots(figsize=(4.6, 2.6))
     ax.plot(meta["x_m"], meta["profile"], color="darkorange", lw=1.5)
     ax.set_xlabel("Distância ao nadir [m]", fontsize=8)
-    ax.set_ylabel("Intensidade calibrada", fontsize=8)
+    ax.set_ylabel("Intensidade relativa (0-1)", fontsize=8)
     ax.set_title("Perfil lateral de intensidade (sem speckle)", fontsize=10)
     ax.grid(alpha=0.25)
     fig.tight_layout()
@@ -148,13 +149,19 @@ with st.sidebar:
         "Altitude jitter (heave) [m]", 0.0, 0.5, 0.05, step=0.01
     )
 
+    tvg = st.selectbox(
+        "Ganho com o alcance (TVG)", ["spreading", "full", "none"],
+        format_func=lambda k: {"spreading": "Parcial: compensa espalhamento e absorção",
+                               "full": "Completo: fundo uniforme",
+                               "none": "Sem ganho: sinal cai com o alcance"}[k],
+    )
+
     st.divider()
     st.header("🌊 Ambiente / Água")
     st.caption(
-        "Nota: nesta versão (v4.0, engine congelada do ERBASE) a absorção α "
-        "é calculada apenas a partir da frequência (Francois-Garrison). "
-        "Salinidade, temperatura e turbidez ainda não modulam α — "
-        "ver seção 'Limitações' abaixo."
+        "A absorção α usa Francois-Garrison (1982), com frequência, "
+        "temperatura, salinidade e profundidade. A turbidez ainda não entra no cálculo. "
+        "Para ver o efeito de α na imagem, escolha o ganho 'none'."
     )
     water_depth_m = st.number_input("Profundidade da coluna d'água [m]", 1.0, 500.0, 12.0)
     salinity_ppt = st.slider("Salinidade [ppt]", 0, 40, 35)
@@ -277,6 +284,12 @@ if generate or "last_image" not in st.session_state:
         scene_length_m=float(scene_length_m),
         speckle_seed=int(speckle_seed),
         texture_seed=int(texture_seed),
+        acoustics=AcousticParams(
+            temperature_C=float(temperature_C),
+            salinity_ppt=float(salinity_ppt),
+            depth_m=float(water_depth_m),
+            tvg=tvg,
+        ),
     )
 
     st.session_state["last_image"] = image_full
@@ -306,7 +319,7 @@ with col_img:
     ax.imshow(image_display, cmap=cmap, vmin=0, vmax=1, aspect="auto")
     ax.set_xlabel("Across-track (range) [px]")
     ax.set_ylabel("Along-track [px]")
-    ax.set_title(f"SideScanSim v4.0 — {sediment_type}, {frequency_kHz} kHz, alt. {altitude_m} m")
+    ax.set_title(f"SideScanSim v4.1 — {sediment_type}, {frequency_kHz} kHz, alt. {altitude_m} m")
     st.pyplot(fig, use_container_width=True)
     if apply_stretch:
         st.caption(
@@ -361,11 +374,10 @@ st.divider()
 with st.expander("⚠️ Limitações desta versão mínima"):
     st.markdown(
         """
-- **Salinidade / temperatura / turbidez** ainda não alimentam o modelo de
-  absorção da engine v4.0 — esses campos estão na interface para fins de
-  registro de metadados da cena, mas **não alteram a imagem ainda**.
-  A integração física correta (velocidade do som via salinidade/temperatura,
-  fator de turbidez sobre α) é um TODO explícito para a Etapa 2.
+- **Temperatura, salinidade e profundidade** entram na absorção (α), mas
+  ainda não mudam a velocidade do som. A **turbidez** não altera a imagem.
+- **Fundo plano**: a intensidade vem da equação do sonar, sem relevo e com
+  sedimento uniforme. O TVG completo remove a variação com o alcance.
 - **Brilho/contraste**: o slider de realce (`sss_stretch`) altera apenas a
   exibição. Os números do painel "Objeto(s) na cena" e qualquer cálculo de
   validação futuro usam sempre a imagem física original (0-1), não a

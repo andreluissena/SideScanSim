@@ -14,7 +14,7 @@ SideScanSim generates realistic synthetic side-scan sonar (SSS) images from firs
 
 Unlike game-engine or deep-learning-based approaches, SideScanSim encodes the physical formation process explicitly:
 
-- **Lambert backscatter model** for seafloor intensity (with BS₀ per sediment class)
+- **Sonar-equation seafloor** with Lambert backscatter (BS₀ per sediment class), new in v4.1
 - **Vectorized ray casting** for acoustic shadow computation
 - **Transmission loss** via spherical spreading + Francois-Garrison absorption
 - **Coherent speckle** (Rayleigh/exponential model)
@@ -28,7 +28,7 @@ The simulator covers four operational domains: environmental monitoring, port/in
 
 - Parametric control over sonar, seafloor, environment, and object parameters
 - Automatic ground truth: shadow mask, bounding box, Target Strength, grazing angle, and shadow length per object
-- 10 sediment classes (rock → soft mud) with physically-calibrated BS₀ values
+- Sediment classes from rock to soft mud with reference BS₀ values
 - 9 object materials (steel → rubber) with physically-grounded Target Strength values
 - 6 object geometries (sphere, box, cylinder, mound, rock, wreck)
 - Interactive Streamlit GUI with real-time lateral geometry diagram and intensity profile
@@ -63,8 +63,6 @@ Open your browser at `http://localhost:8501`.
 5. Inspect the synthetic image, geometry diagram, and ground truth metrics
 6. Download with **💾 Salvar imagem (PNG)**
 
-See [`docs/SideScanSim_Tutorial.pdf`](docs/SideScanSim_Tutorial.pdf) for the complete step-by-step user guide.
-
 ---
 
 ## Physical model
@@ -83,7 +81,19 @@ Where:
 | BS(θ) | `BS₀ + 20·log₁₀(sin θ)` | Lambert's Law backscatter |
 | L (shadow) | `H·x / (h − H)` | Ray casting geometry |
 
-Full model documentation: [`docs/01_physics_reference.md`](docs/01_physics_reference.md)
+θ is the grazing angle and A is the ensonified area. The code is in `seafloor_physics.py`.
+
+### Correction in v4.1
+
+In v4.0 the seafloor brightness came from an **empirical profile**, not from the sonar equation above, although this README and the ERBASE 2026 paper described the physical model. Version 4.1 fixes this:
+
+- The seafloor intensity now follows the sonar equation.
+- Absorption now follows Francois & Garrison (1982). The v4.0 formula gave about 95 dB/km at 450 kHz, against about 158 dB/km.
+- `grazing_angle_deg` now holds the grazing angle. In v4.0 it held the incidence angle, which is now `incidence_angle_deg`.
+
+Shadow geometry did not change. `sidescan_engine_v4.py` is kept so that `reproduce_table1.py` still reproduces Table 1 of the paper.
+
+**Limits:** flat seafloor, uniform sediment, relative (not absolute) intensity, and an assumed vertical beam (60° wide, 30° below horizontal). The app starts with partial TVG; the engine default is `tvg="full"`, which gives a uniform seafloor. Use `AcousticParams(tvg="spreading")` or `tvg="none"` to see the range dependence.
 
 ---
 
@@ -92,12 +102,12 @@ Full model documentation: [`docs/01_physics_reference.md`](docs/01_physics_refer
 ```
 SideScanSim/
 ├── app.py                        # Streamlit parametric GUI
-├── sidescan_engine_v4.py         # Acoustic simulation engine
-├── requirements.txt              # Python dependencies
-├── docs/
-│   ├── SideScanSim_Tutorial_EN.pdf  # Step-by-step user guide
-└── examples/
-    └── (sample synthetic images)
+├── sidescan_engine_v41.py        # Simulation engine (current)
+├── seafloor_physics.py           # Sonar equation for the seafloor
+├── sidescan_engine_v4.py         # v4.0 engine, kept for the ERBASE paper
+├── reproduce_table1.py           # Reproduces Table 1 of the paper
+├── test_v41.py                   # Tests
+└── requirements.txt              # Python dependencies
 ```
 
 ---
